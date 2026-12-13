@@ -196,7 +196,7 @@ def check_instagram(username):
             # search endpoint once. Exact match = exists; anything
             # else stays honestly "unknown".
             try:
-                url = ("https://i.instagram.com/api/v1/users/search/?q="
+                url = ("https://i.instagram.com/api/v1/users/search/?count=30&q="
                        + urllib.parse.quote(username))
                 req = urllib.request.Request(url, headers=headers)
                 with urllib.request.urlopen(req, timeout=12) as r:
@@ -207,7 +207,8 @@ def check_instagram(username):
                     LAST_IG_DIAG = f"ok via search (profile HTTP {e.code})"
                     result = f"https://www.instagram.com/{username}"
                 else:
-                    LAST_IG_DIAG = f"profile HTTP {e.code}, search no exact match"
+                    LAST_IG_DIAG = (f"profile HTTP {e.code}, search {len(names)} users"
+                                    + (f" e.g. {', '.join(names[:3])}" if names else " (empty)"))
             except urllib.error.HTTPError as e2:
                 LAST_IG_DIAG = f"HTTP {e.code} + search HTTP {e2.code}"
             except Exception as e2:
