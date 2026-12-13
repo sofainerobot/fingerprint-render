@@ -425,6 +425,117 @@ def gate_screen(chat_id):
              [{"text": "📢 الاشتراك في القناة", "url": GATE_LINK}],
              [{"text": "✅ اشتركت", "callback_data": "gate:check"}]]})
 
+# ------------------------------------------------------------ admin panel
+# Owner-only /admin (order 2026-12-13 «ديرلي لوحة ادمن للبوتات لي
+# مفيهمش»): stats, broadcast to tracked users, maintenance toggle.
+# State lives in admin_state.json (Render disk is ephemeral, so the
+# counters restart on redeploy — the panel says so honestly).
+
+ADMIN_STATE_FILE = os.path.join(BASE, "admin_state.json")
+_admin_lock = threading.Lock()
+_pending_broadcast = set()
+
+def _load_admin_state():
+    try:
+        with open(ADMIN_STATE_FILE, encoding="utf-8") as f:
+            d = json.load(f)
+        return {"users": [int(u) for u in d.get("users", [])],
+                "searches": int(d.get("searches", 0)),
+                "maintenance": bool(d.get("maintenance"))}
+    except Exception:
+        return {"users": [], "searches": 0, "maintenance": False}
+
+_admin_state = _load_admin_state()
+
+def _save_admin_state():
+    try:
+        tmp = ADMIN_STATE_FILE + ".tmp"
+        with open(tmp, "w", encoding="utf-8") as f:
+            json.dump(_admin_state, f)
+        os.replace(tmp, ADMIN_STATE_FILE)
+    except Exception:
+        pass
+
+def is_owner(uid):
+    return uid in (OWNER_ID, SECOND_OWNER_ID)
+
+def track_user(uid):
+    if not uid:
+        return
+    with _admin_lock:
+        if uid not in _admin_state["users"]:
+            _admin_state["users"].append(uid)
+            _save_admin_state()
+
+def maint_on():
+    return _admin_state["maintenance"]
+
+def admin_kb():
+    maint = "🛠️ الصيانة: مشغّلة ⏸" if maint_on() else "🛠️ الصيانة: طافية ▶️"
+    return {"inline_keyboard": [
+        [{"text": "📊 الإحصائيات", "callback_data": "adm:stats"},
+         {"text": "📣 إذاعة", "callback_data": "adm:broadcast"}],
+        [{"text": maint, "callback_data": "adm:maint"}],
+        [{"text": "🔄 تحديث", "callback_data": "adm:home"}]]}
+
+def admin_home_text():
+    return ("🛠️ لوحة الأدمن — Fingerprint 🔍\n\n"
+            f"👥 المستخدمين: {len(_admin_state['users'])}\n"
+            f"🔍 عمليات البحث: {_admin_state['searches']}\n"
+            f"🛠️ الصيانة: {'مشغّلة ⏸' if maint_on() else 'طافية ▶️'}")
+
+def _edit_or_send(chat_id, msg_id, text, markup):
+    if msg_id:
+        res = tg("editMessageText", {"chat_id": chat_id,
+                                     "message_id": msg_id,
+                                     "text": text,
+                                     "reply_markup": markup})
+        if res and res.get("ok"):
+            return
+    send(chat_id, text, markup)
+
+def handle_admin_callback(cb, chat_id, msg_id, data):
+    uid = (cb.get("from") or {}).get("id")
+    if not is_owner(uid):
+        tg("answerCallbackQuery", {"callback_query_id": cb["id"],
+                                   "text": "⛔ خاصة بصاحب البوت",
+                                   "show_alert": True})
+        return
+    tg("answerCallbackQuery", {"callback_query_id": cb["id"]})
+    if data == "adm:stats":
+        _edit_or_send(chat_id, msg_id,
+                      "📊 إحصائيات Fingerprint\n\n"
+                      f"👥 المستخدمين المتتبَّعين: {len(_admin_state['users'])}\n"
+                      f"🔍 عمليات البحث: {_admin_state['searches']}\n"
+                      "• العدادات تتصفّر مع كل إعادة نشر في Render.",
+                      {"inline_keyboard": [[
+                          {"text": "🔙 لوحة الأدمن",
+                           "callback_data": "adm:home"}]]})
+    elif data == "adm:broadcast":
+        _pending_broadcast.add(uid)
+        send(chat_id, "📣 ابعث رسالة الإذاعة ضوك (نص، صورة، فيديو…) "
+                      "وننسخها لكل المستخدمين المتتبَّعين.\n"
+                      "للإلغاء ابعث /cancel")
+    elif data == "adm:maint":
+        with _admin_lock:
+            _admin_state["maintenance"] = not _admin_state["maintenance"]
+            _save_admin_state()
+        _edit_or_send(chat_id, msg_id, admin_home_text(), admin_kb())
+    else:  # adm:home
+        _edit_or_send(chat_id, msg_id, admin_home_text(), admin_kb())
+
+def do_broadcast(chat_id, msg):
+    users = [u for u in _admin_state["users"]
+             if u not in (OWNER_ID, SECOND_OWNER_ID)]
+    ok = 0
+    for u in users:
+        res = tg("copyMessage", {"chat_id": u, "from_chat_id": chat_id,
+                                 "message_id": msg["message_id"]})
+        if res and res.get("ok"):
+            ok += 1
+        time.sleep(0.05)
+    send(chat_id, f"📣 الإذاعة وصلت لـ {ok} من {len(users)} مستخدم.")
+
 # ------------------------------------------------------------ handling
 
 WELCOME = ("🔍 Fingerprint | البحث على الحسابات\n\n"
@@ -491,7 +602,29 @@ def handle_message(msg):
     chat_id = msg["chat"]["id"]
     uid = (msg.get("from") or {}).get("id")
     text = (msg.get("text") or "").strip()
-    if not text or not uid:
+    if not uid:
+        return
+    if msg["chat"].get("type") == "private":
+        track_user(uid)
+    if maint_on() and not is_owner(uid):
+        if msg["chat"].get("type") == "private":
+            send(chat_id, "🛠️ البوت متوقف للصيانة، نرجعو قريب إن شاء الله.")
+        return
+    if text.startswith("/admin"):
+        if is_owner(uid):
+            send(chat_id, admin_home_text(), admin_kb())
+        else:
+            send(chat_id, "⛔ لوحة الأدمن خاصة بصاحب البوت.")
+        return
+    if is_owner(uid) and uid in _pending_broadcast:
+        _pending_broadcast.discard(uid)
+        if text.startswith("/cancel"):
+            send(chat_id, "❌ تلغات الإذاعة.")
+        elif not text.startswith("/"):
+            threading.Thread(target=do_broadcast, args=(chat_id, msg),
+                             daemon=True).start()
+        return
+    if not text:
         return
     if text.startswith("/start") or text.startswith("/help"):
         if not gate_ok(uid):
@@ -524,6 +657,9 @@ def handle_message(msg):
         send(chat_id, "⏳ صبر شوية، البحث الأول مازال خدام")
         return
     _busy.add(uid)
+    with _admin_lock:
+        _admin_state["searches"] += 1
+        _save_admin_state()
     send(chat_id, "🔍 راني نحوس…")
     threading.Thread(target=do_search, args=(chat_id, uid, mode, query),
                      daemon=True).start()
@@ -531,7 +667,16 @@ def handle_message(msg):
 def handle_callback(cb):
     uid = (cb.get("from") or {}).get("id")
     chat_id = ((cb.get("message") or {}).get("chat") or {}).get("id")
+    msg_id = (cb.get("message") or {}).get("message_id")
     data = cb.get("data") or ""
+    if data.startswith("adm:") and chat_id:
+        handle_admin_callback(cb, chat_id, msg_id, data)
+        return
+    if maint_on() and not is_owner(uid):
+        tg("answerCallbackQuery", {"callback_query_id": cb["id"],
+                                   "text": "🛠️ البوت في الصيانة",
+                                   "show_alert": True})
+        return
     tg("answerCallbackQuery", {"callback_query_id": cb["id"]})
     if not chat_id or not uid:
         return
