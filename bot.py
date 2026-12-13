@@ -151,7 +151,11 @@ def check_instagram(username):
     # every server check, so fall back to the Netlify probe which
     # honestly reports "unknown".
     global LAST_IG_DIAG
-    sessionid = os.environ.get("IG_SESSIONID", "").strip()
+    sessionid = os.environ.get("IG_SESSIONID", "").strip().strip('"').strip("'")
+    m = re.search(r"sessionid[=\t ]+([^;\s]+)", sessionid)
+    if m:
+        sessionid = m.group(1)
+    sessionid = re.sub(r"\s+", "", sessionid)
     if not sessionid:
         LAST_IG_DIAG = "no IG_SESSIONID env var"
     if sessionid:
@@ -163,7 +167,13 @@ def check_instagram(username):
             "Cookie": f"sessionid={sessionid}"})
         try:
             with urllib.request.urlopen(req, timeout=12) as r:
-                data = json.loads(r.read().decode("utf-8", "replace"))
+                body = r.read().decode("utf-8", "replace")
+            try:
+                data = json.loads(body)
+            except Exception:
+                LAST_IG_DIAG = ("200 HTML login-wall" if "login" in body[:2000].lower()
+                                else "200 non-JSON reply")
+                return "unknown"
             user = ((data or {}).get("data") or {}).get("user") or {}
             if (user.get("username") or "").lower() == username.lower():
                 LAST_IG_DIAG = "ok"
