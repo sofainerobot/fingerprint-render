@@ -143,6 +143,7 @@ def _check_igfb(platform, username):
     return "unknown"  # Meta blocked the check; say so, never guess
 
 LAST_IG_DIAG = "not-run"
+_IG_CACHE = {}  # username -> (ts, result); spares IG from repeat hits
 
 def check_instagram(username):
     # With the owner's own IG session (IG_SESSIONID env var, entered
@@ -151,6 +152,10 @@ def check_instagram(username):
     # every server check, so fall back to the Netlify probe which
     # honestly reports "unknown".
     global LAST_IG_DIAG
+    key = username.lower()
+    hit = _IG_CACHE.get(key)
+    if hit and time.time() - hit[0] < 12 * 3600:
+        return hit[1]
     sessionid = os.environ.get("IG_SESSIONID", "").strip().strip('"').strip("'")
     m = re.search(r"sessionid[=\t ]+([^;\s]+)", sessionid)
     if m:
@@ -158,37 +163,60 @@ def check_instagram(username):
     sessionid = re.sub(r"\s+", "", sessionid)
     if not sessionid:
         LAST_IG_DIAG = "no IG_SESSIONID env var"
-    if sessionid:
+        return _check_igfb("instagram", username)
+    headers = {"User-Agent": UA, "x-ig-app-id": "936619743392459",
+               "Accept": "application/json",
+               "Cookie": f"sessionid={sessionid}"}
+    result = "unknown"
+    try:
         url = ("https://www.instagram.com/api/v1/users/web_profile_info/"
                "?username=" + urllib.parse.quote(username))
-        req = urllib.request.Request(url, headers={
-            "User-Agent": UA, "x-ig-app-id": "936619743392459",
-            "Accept": "application/json",
-            "Cookie": f"sessionid={sessionid}"})
+        req = urllib.request.Request(url, headers=headers)
+        with urllib.request.urlopen(req, timeout=12) as r:
+            body = r.read().decode("utf-8", "replace")
         try:
-            with urllib.request.urlopen(req, timeout=12) as r:
-                body = r.read().decode("utf-8", "replace")
-            try:
-                data = json.loads(body)
-            except Exception:
-                LAST_IG_DIAG = ("200 HTML login-wall" if "login" in body[:2000].lower()
-                                else "200 non-JSON reply")
-                return "unknown"
+            data = json.loads(body)
+        except Exception:
+            LAST_IG_DIAG = ("200 HTML login-wall" if "login" in body[:2000].lower()
+                            else "200 non-JSON reply")
+            data = None
+        if data is not None:
             user = ((data or {}).get("data") or {}).get("user") or {}
-            if (user.get("username") or "").lower() == username.lower():
+            if (user.get("username") or "").lower() == key:
                 LAST_IG_DIAG = "ok"
-                return f"https://www.instagram.com/{username}"
-            LAST_IG_DIAG = "200 but no user in reply"
-            return "unknown"
-        except urllib.error.HTTPError as e:
-            LAST_IG_DIAG = f"HTTP {e.code}"
-            if e.code == 404:
-                return None
-            return "unknown"
-        except Exception as e:
-            LAST_IG_DIAG = type(e).__name__
-            return "unknown"
-    return _check_igfb("instagram", username)
+                result = f"https://www.instagram.com/{username}"
+            else:
+                LAST_IG_DIAG = "200 but no user in reply"
+    except urllib.error.HTTPError as e:
+        LAST_IG_DIAG = f"HTTP {e.code}"
+        if e.code == 404:
+            result = None
+        elif e.code in (401, 403, 429):
+            # Rate-limited/blocked on the profile endpoint: try the
+            # search endpoint once. Exact match = exists; anything
+            # else stays honestly "unknown".
+            try:
+                url = ("https://i.instagram.com/api/v1/users/search/?q="
+                       + urllib.parse.quote(username))
+                req = urllib.request.Request(url, headers=headers)
+                with urllib.request.urlopen(req, timeout=12) as r:
+                    data = json.loads(r.read().decode("utf-8", "replace"))
+                names = [(u.get("username") or "").lower()
+                         for u in (data.get("users") or [])]
+                if key in names:
+                    LAST_IG_DIAG = f"ok via search (profile HTTP {e.code})"
+                    result = f"https://www.instagram.com/{username}"
+                else:
+                    LAST_IG_DIAG = f"profile HTTP {e.code}, search no exact match"
+            except urllib.error.HTTPError as e2:
+                LAST_IG_DIAG = f"HTTP {e.code} + search HTTP {e2.code}"
+            except Exception as e2:
+                LAST_IG_DIAG = f"HTTP {e.code} + search {type(e2).__name__}"
+    except Exception as e:
+        LAST_IG_DIAG = type(e).__name__
+    if result != "unknown":
+        _IG_CACHE[key] = (time.time(), result)
+    return result
 
 def check_facebook(username):
     return _check_igfb("facebook", username)
