@@ -142,13 +142,18 @@ def _check_igfb(platform, username):
         return None
     return "unknown"  # Meta blocked the check; say so, never guess
 
+LAST_IG_DIAG = "not-run"
+
 def check_instagram(username):
     # With the owner's own IG session (IG_SESSIONID env var, entered
     # by him in the Render dashboard — never sent to Muse), the
     # web_profile_info API answers normally. Without it Meta blocks
     # every server check, so fall back to the Netlify probe which
     # honestly reports "unknown".
+    global LAST_IG_DIAG
     sessionid = os.environ.get("IG_SESSIONID", "").strip()
+    if not sessionid:
+        LAST_IG_DIAG = "no IG_SESSIONID env var"
     if sessionid:
         url = ("https://www.instagram.com/api/v1/users/web_profile_info/"
                "?username=" + urllib.parse.quote(username))
@@ -161,13 +166,17 @@ def check_instagram(username):
                 data = json.loads(r.read().decode("utf-8", "replace"))
             user = ((data or {}).get("data") or {}).get("user") or {}
             if (user.get("username") or "").lower() == username.lower():
+                LAST_IG_DIAG = "ok"
                 return f"https://www.instagram.com/{username}"
+            LAST_IG_DIAG = "200 but no user in reply"
             return "unknown"
         except urllib.error.HTTPError as e:
+            LAST_IG_DIAG = f"HTTP {e.code}"
             if e.code == 404:
                 return None
             return "unknown"
-        except Exception:
+        except Exception as e:
+            LAST_IG_DIAG = type(e).__name__
             return "unknown"
     return _check_igfb("instagram", username)
 
@@ -348,6 +357,8 @@ def do_search(chat_id, uid, mode, query):
             if unknown:
                 lines.append("⚠️ ما قدرناش نتأكدو من: " + "، ".join(unknown)
                              + " (يحجبو الفحص)")
+            if uid in (OWNER_ID, SECOND_OWNER_ID) and "Instagram" in unknown:
+                lines.append(f"🛠️ IG diag: {LAST_IG_DIAG}")
             send(chat_id, "\n".join(lines), MODE_KB)
     except Exception as e:
         print("search failed:", e, flush=True)
