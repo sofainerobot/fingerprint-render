@@ -144,6 +144,67 @@ def _check_igfb(platform, username):
 
 LAST_IG_DIAG = "not-run"
 _IG_CACHE = {}  # username -> (ts, result); spares IG from repeat hits
+_IG_KEEP = ("sessionid", "ds_user_id", "csrftoken", "mid", "ig_did",
+            "rur", "ig_nrcb", "datr")
+
+def _parse_ig_cookies(raw):
+    """Parse an Instagram cookie export in any common format.
+
+    Returns (cookies, source_label). Accepts Cookie Editor JSON
+    (list of {name, value, domain}), Netscape cookies.txt lines,
+    and a plain "a=b; c=d" header string. Never logs values.
+    """
+    raw = (raw or "").strip()
+    if not raw:
+        return {}, "none"
+    # Cookie Editor JSON export.
+    try:
+        data = json.loads(raw)
+    except Exception:
+        data = None
+    if data is not None:
+        items = data if isinstance(data, list) else data.get("cookies") \
+            if isinstance(data, dict) else None
+        cookies = {}
+        if isinstance(items, list):
+            for item in items:
+                if not isinstance(item, dict):
+                    continue
+                name, value = item.get("name"), item.get("value")
+                domain = str(item.get("domain") or "")
+                if name in _IG_KEEP and value and \
+                        (not domain or "instagram" in domain):
+                    cookies[name] = str(value)
+        elif isinstance(data, dict):
+            for name in _IG_KEEP:
+                if data.get(name):
+                    cookies[name] = str(data[name])
+        if cookies:
+            return cookies, "IG_COOKIES-json"
+    # Netscape cookies.txt (tab-separated; tolerate spaces if the
+    # tabs were lost while pasting on a phone).
+    cookies = {}
+    for line in raw.splitlines():
+        line = line.strip()
+        if not line or line.startswith("# Netscape"):
+            continue
+        parts = line.split("\t")
+        if len(parts) < 7:
+            parts = line.split()
+        if len(parts) >= 7 and "instagram" in parts[0] \
+                and parts[5] in _IG_KEEP:
+            cookies[parts[5]] = parts[6]
+    if cookies:
+        return cookies, "IG_COOKIES-netscape"
+    # Plain header string: sessionid=...; ds_user_id=...; ...
+    for pair in raw.split(";"):
+        if "=" in pair:
+            k, v = pair.split("=", 1)
+            if k.strip() in _IG_KEEP and v.strip():
+                cookies[k.strip()] = v.strip()
+    if cookies:
+        return cookies, "IG_COOKIES-header"
+    return {}, "IG_COOKIES-unparsed"
 
 def check_instagram(username):
     # With the owner's own IG session (IG_SESSIONID env var, entered
@@ -160,17 +221,7 @@ def check_instagram(username):
     # "a=b; c=d" form): a lone sessionid from a datacenter IP gets
     # soft-blocked by Instagram. IG_SESSIONID alone still works.
     raw = os.environ.get("IG_COOKIES", "").strip()
-    cookies = {}
-    if raw:
-        for line in raw.splitlines():
-            parts = line.strip().split("\t")
-            if len(parts) >= 7 and "instagram" in parts[0]:
-                cookies[parts[5]] = parts[6]
-        if not cookies:
-            for pair in raw.split(";"):
-                if "=" in pair:
-                    k, v = pair.split("=", 1)
-                    cookies[k.strip()] = v.strip()
+    cookies, src = _parse_ig_cookies(raw)
     if "sessionid" not in cookies:
         sessionid = os.environ.get("IG_SESSIONID", "").strip().strip('"').strip("'")
         m = re.search(r"sessionid[=\t ]+([^;\s]+)", sessionid)
@@ -179,12 +230,19 @@ def check_instagram(username):
         sessionid = re.sub(r"\s+", "", sessionid)
         if sessionid:
             cookies["sessionid"] = sessionid
+            src = "IG_SESSIONID-only" + (" (IG_COOKIES unparsed)"
+                                          if src == "IG_COOKIES-unparsed"
+                                          else "")
     if "sessionid" not in cookies:
-        LAST_IG_DIAG = "no IG_COOKIES/IG_SESSIONID env var"
+        LAST_IG_DIAG = ("IG_COOKIES present but unparsed, no IG_SESSIONID"
+                        if src == "IG_COOKIES-unparsed"
+                        else "no IG_COOKIES/IG_SESSIONID env var")
         return _check_igfb("instagram", username)
-    keep = ("sessionid", "ds_user_id", "csrftoken", "mid", "ig_did",
-            "rur", "ig_nrcb", "datr")
-    cookie_hdr = "; ".join(f"{k}={cookies[k]}" for k in keep if k in cookies)
+    # Owner-only diag names the cookie source + which cookies were
+    # loaded (names only, never values) so a paste/format problem
+    # is visible instead of looking like an Instagram block.
+    src_label = src + "[" + ",".join(k for k in _IG_KEEP if k in cookies) + "]"
+    cookie_hdr = "; ".join(f"{k}={cookies[k]}" for k in _IG_KEEP if k in cookies)
     headers = {"User-Agent": UA, "x-ig-app-id": "936619743392459",
                "Accept": "application/json", "Cookie": cookie_hdr}
     if cookies.get("csrftoken"):
@@ -237,6 +295,8 @@ def check_instagram(username):
                 LAST_IG_DIAG = f"HTTP {e.code} + search {type(e2).__name__}"
     except Exception as e:
         LAST_IG_DIAG = type(e).__name__
+    if result == "unknown":
+        LAST_IG_DIAG += f" | src={src_label}"
     if result != "unknown":
         _IG_CACHE[key] = (time.time(), result)
     return result
