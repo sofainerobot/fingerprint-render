@@ -156,17 +156,39 @@ def check_instagram(username):
     hit = _IG_CACHE.get(key)
     if hit and time.time() - hit[0] < 12 * 3600:
         return hit[1]
-    sessionid = os.environ.get("IG_SESSIONID", "").strip().strip('"').strip("'")
-    m = re.search(r"sessionid[=\t ]+([^;\s]+)", sessionid)
-    if m:
-        sessionid = m.group(1)
-    sessionid = re.sub(r"\s+", "", sessionid)
-    if not sessionid:
-        LAST_IG_DIAG = "no IG_SESSIONID env var"
+    # Prefer the full cookie export (IG_COOKIES, Netscape or
+    # "a=b; c=d" form): a lone sessionid from a datacenter IP gets
+    # soft-blocked by Instagram. IG_SESSIONID alone still works.
+    raw = os.environ.get("IG_COOKIES", "").strip()
+    cookies = {}
+    if raw:
+        for line in raw.splitlines():
+            parts = line.strip().split("\t")
+            if len(parts) >= 7 and "instagram" in parts[0]:
+                cookies[parts[5]] = parts[6]
+        if not cookies:
+            for pair in raw.split(";"):
+                if "=" in pair:
+                    k, v = pair.split("=", 1)
+                    cookies[k.strip()] = v.strip()
+    if "sessionid" not in cookies:
+        sessionid = os.environ.get("IG_SESSIONID", "").strip().strip('"').strip("'")
+        m = re.search(r"sessionid[=\t ]+([^;\s]+)", sessionid)
+        if m:
+            sessionid = m.group(1)
+        sessionid = re.sub(r"\s+", "", sessionid)
+        if sessionid:
+            cookies["sessionid"] = sessionid
+    if "sessionid" not in cookies:
+        LAST_IG_DIAG = "no IG_COOKIES/IG_SESSIONID env var"
         return _check_igfb("instagram", username)
+    keep = ("sessionid", "ds_user_id", "csrftoken", "mid", "ig_did",
+            "rur", "ig_nrcb", "datr")
+    cookie_hdr = "; ".join(f"{k}={cookies[k]}" for k in keep if k in cookies)
     headers = {"User-Agent": UA, "x-ig-app-id": "936619743392459",
-               "Accept": "application/json",
-               "Cookie": f"sessionid={sessionid}"}
+               "Accept": "application/json", "Cookie": cookie_hdr}
+    if cookies.get("csrftoken"):
+        headers["x-csrftoken"] = cookies["csrftoken"]
     result = "unknown"
     try:
         url = ("https://www.instagram.com/api/v1/users/web_profile_info/"
