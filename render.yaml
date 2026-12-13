@@ -1,0 +1,10 @@
+services:
+  - type: web
+    name: fingerprint-bot
+    runtime: docker
+    plan: free
+    envVars:
+      - key: BOT_TOKEN
+        sync: false
+      - key: IG_SESSIONID
+        sync: false

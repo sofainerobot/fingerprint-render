@@ -1,0 +1,472 @@
+[
+ {
+  "name": "TikTok",
+  "uri_check": "https://www.tiktok.com/oembed?url=https://www.tiktok.com/@{account}",
+  "e_code": 200,
+  "e_string": "\"author_url\":",
+  "m_code": 400,
+  "m_string": "\"code\":400",
+  "uri_pretty": "https://www.tiktok.com/@{account}?lang=en",
+  "cat": "social"
+ },
+ {
+  "name": "Instagram",
+  "uri_check": "https://www.instagram.com/{account}/",
+  "e_code": 200,
+  "e_string": "Posts - See Instagram photos and videos from",
+  "m_code": 200,
+  "m_string": "\"routePath\":null",
+  "uri_pretty": null,
+  "cat": "social"
+ },
+ {
+  "name": "Facebook",
+  "uri_check": "https://www.facebook.com/{account}/",
+  "e_code": 200,
+  "e_string": "__isProfile",
+  "m_code": 200,
+  "m_string": "<title>Facebook</title>",
+  "uri_pretty": null,
+  "cat": "social"
+ },
+ {
+  "name": "Telegram",
+  "uri_check": "https://t.me/{account}",
+  "e_code": 200,
+  "e_string": "tgme_page_title",
+  "m_code": 200,
+  "m_string": "noindex, nofollow",
+  "uri_pretty": null,
+  "cat": "social"
+ },
+ {
+  "name": "Snapchat",
+  "uri_check": "https://www.snapchat.com/@{account}",
+  "e_code": 200,
+  "e_string": "is on Snapchat!",
+  "m_code": 200,
+  "m_string": "NOT_FOUND",
+  "uri_pretty": null,
+  "cat": "social"
+ },
+ {
+  "name": "Reddit",
+  "uri_check": "https://www.reddit.com/user/{account}/",
+  "e_code": 200,
+  "e_string": "aria-label=\"Profile information",
+  "m_code": 200,
+  "m_string": "Sorry, nobody on Reddit goes by that name.",
+  "uri_pretty": null,
+  "cat": "social"
+ },
+ {
+  "name": "Twitch",
+  "uri_check": "https://twitchtracker.com/{account}",
+  "e_code": 200,
+  "e_string": "Overview</a>",
+  "m_code": 404,
+  "m_string": "<title>404 Page Not Found",
+  "uri_pretty": "https://twitch.tv/{account}/",
+  "cat": "gaming"
+ },
+ {
+  "name": "Pinterest",
+  "uri_check": "https://www.pinterest.com/{account}/",
+  "e_code": 200,
+  "e_string": " - Profile | Pinterest",
+  "m_code": 301,
+  "m_string": "id=\"home-main-title",
+  "uri_pretty": null,
+  "cat": "social"
+ },
+ {
+  "name": "Spotify",
+  "uri_check": "https://open.spotify.com/user/{account}",
+  "e_code": 200,
+  "e_string": "content=\"profile\"",
+  "m_code": 404,
+  "m_string": "Page not found",
+  "uri_pretty": null,
+  "cat": "music"
+ },
+ {
+  "name": "SoundCloud",
+  "uri_check": "https://soundcloud.com/{account}",
+  "e_code": 200,
+  "e_string": "\"hydratable\":\"user\"",
+  "m_code": 404,
+  "m_string": "<title>SoundCloud - Hear the world’s sounds</title>",
+  "uri_pretty": null,
+  "cat": "music"
+ },
+ {
+  "name": "Steam",
+  "uri_check": "https://steamcommunity.com/id/{account}",
+  "e_code": 200,
+  "e_string": "g_rgProfileData =",
+  "m_code": 200,
+  "m_string": "Steam Community :: Error",
+  "uri_pretty": null,
+  "cat": "gaming"
+ },
+ {
+  "name": "Roblox",
+  "uri_check": "https://auth.roblox.com/v1/usernames/validate?username={account}&birthday=2019-12-31T23:00:00.000Z",
+  "e_code": 200,
+  "e_string": "Username is already in use",
+  "m_code": 200,
+  "m_string": "Username is valid",
+  "uri_pretty": "https://www.roblox.com/search/users?keyword={account}",
+  "cat": "gaming"
+ },
+ {
+  "name": "Kick",
+  "uri_check": "https://kick.com/api/v2/channels/{account}",
+  "e_code": 200,
+  "e_string": "\"id\"",
+  "m_code": 404,
+  "m_string": "<title>Not Found</title>",
+  "uri_pretty": "https://kick.com/{account}",
+  "cat": "social"
+ },
+ {
+  "name": "Threads",
+  "uri_check": "https://www.threads.com/@{account}",
+  "e_code": 200,
+  "e_string": "\"username\":",
+  "m_code": 302,
+  "m_string": "",
+  "uri_pretty": null,
+  "cat": "social"
+ },
+ {
+  "name": "VK",
+  "uri_check": "https://vk.com/{account}",
+  "e_code": 200,
+  "e_string": "content=\"profile\"",
+  "m_code": 404,
+  "m_string": "404 Not Found",
+  "uri_pretty": null,
+  "cat": "social"
+ },
+ {
+  "name": "Medium",
+  "uri_check": "https://medium.com/@{account}/about",
+  "e_code": 200,
+  "e_string": "Medium member since",
+  "m_code": 404,
+  "m_string": "Out of nothing, something",
+  "uri_pretty": null,
+  "cat": "news"
+ },
+ {
+  "name": "GitLab",
+  "uri_check": "https://gitlab.com/api/v4/users?username={account}",
+  "e_code": 200,
+  "e_string": "\"id\":",
+  "m_code": 200,
+  "m_string": "[]",
+  "uri_pretty": "https://gitlab.com/{account}",
+  "cat": "coding"
+ },
+ {
+  "name": "Bitbucket",
+  "uri_check": "https://bitbucket.org/!api/2.0/repositories/{account}?page=1&pagelen=25&sort=-updated_on&q=&fields=-values.owner%2C-values.workspace",
+  "e_code": 200,
+  "e_string": "\"full_name\":",
+  "m_code": 404,
+  "m_string": "\"message\":\"No workspace with identifier",
+  "uri_pretty": "https://bitbucket.org/{account}/workspace/repositories/",
+  "cat": "coding"
+ },
+ {
+  "name": "DeviantArt",
+  "uri_check": "https://www.deviantart.com/{account}",
+  "e_code": 200,
+  "e_string": " on DeviantArt</title>",
+  "m_code": 404,
+  "m_string": "DeviantArt: 404",
+  "uri_pretty": null,
+  "cat": "images"
+ },
+ {
+  "name": "Flickr",
+  "uri_check": "https://www.flickr.com/photos/{account}/",
+  "e_code": 200,
+  "e_string": "| Flickr",
+  "m_code": 404,
+  "m_string": "",
+  "uri_pretty": null,
+  "cat": "images"
+ },
+ {
+  "name": "tumblr",
+  "uri_check": "https://www.tumblr.com/{account}",
+  "e_code": 200,
+  "e_string": "\"queryKey\":[\"user-info",
+  "m_code": 404,
+  "m_string": "\"status\":404",
+  "uri_pretty": null,
+  "cat": "images"
+ },
+ {
+  "name": "Vimeo",
+  "uri_check": "https://vimeo.com/{account}",
+  "e_code": 200,
+  "e_string": "og:type",
+  "m_code": 404,
+  "m_string": "VimeUhOh",
+  "uri_pretty": null,
+  "cat": "video"
+ },
+ {
+  "name": "Dailymotion",
+  "uri_check": "https://api.dailymotion.com/user/{account}?fields=id,username,screenname,description,avatar_720_url,cover_250_url,followers_total,following_total,videos_total,country,created_time,verified,url",
+  "e_code": 200,
+  "e_string": "\"id\":",
+  "m_code": 404,
+  "m_string": "\"code\":404",
+  "uri_pretty": "https://www.dailymotion.com/user/{account}",
+  "cat": "video"
+ },
+ {
+  "name": "Mixcloud",
+  "uri_check": "https://api.mixcloud.com/{account}/",
+  "e_code": 200,
+  "e_string": "\"username\":",
+  "m_code": 404,
+  "m_string": "\"error\":",
+  "uri_pretty": "https://www.mixcloud.com/{account}/",
+  "cat": "music"
+ },
+ {
+  "name": "Bandcamp",
+  "uri_check": "https://bandcamp.com/{account}",
+  "e_code": 200,
+  "e_string": " collection | Bandcamp</title>",
+  "m_code": 404,
+  "m_string": "<h2>Sorry, that something isn’t here.</h2>",
+  "uri_pretty": null,
+  "cat": "music"
+ },
+ {
+  "name": "Patreon",
+  "uri_check": "https://www.patreon.com/{account}",
+  "e_code": 200,
+  "e_string": "full_name\":",
+  "m_code": 404,
+  "m_string": "errorCode\": 404,",
+  "uri_pretty": null,
+  "cat": "finance"
+ },
+ {
+  "name": "Tinder",
+  "uri_check": "https://tinder.com/@{account}",
+  "e_code": 200,
+  "e_string": ") | Tinder</title>",
+  "m_code": 200,
+  "m_string": "Tinder | Dating, Make Friends &amp; Meet New People",
+  "uri_pretty": null,
+  "cat": "dating"
+ },
+ {
+  "name": "Gab",
+  "uri_check": "https://gab.com/api/v1/account_by_username/{account}",
+  "e_code": 200,
+  "e_string": "\"id\":",
+  "m_code": 404,
+  "m_string": "\"error\":\"Record not found\"",
+  "uri_pretty": "https://gab.com/{account}",
+  "cat": "political"
+ },
+ {
+  "name": "Gettr",
+  "uri_check": "https://gettr.com/api/s/uinf/{account}",
+  "e_code": 200,
+  "e_string": "\"rc\":\"OK\"",
+  "m_code": 400,
+  "m_string": "\"rc\":\"ERR\"",
+  "uri_pretty": "https://gettr.com/user/{account}",
+  "cat": "social"
+ },
+ {
+  "name": "Truth Social",
+  "uri_check": "https://truthsocial.com/api/v1/accounts/lookup?acct={account}",
+  "e_code": 200,
+  "e_string": "\"id\":",
+  "m_code": 404,
+  "m_string": "\"error\":\"Record not found\"",
+  "uri_pretty": "https://truthsocial.com/@{account}",
+  "cat": "social"
+ },
+ {
+  "name": "Parler",
+  "uri_check": "https://parler.com/user/{account}",
+  "e_code": 200,
+  "e_string": "People to Follow",
+  "m_code": 302,
+  "m_string": "join Parler today",
+  "uri_pretty": null,
+  "cat": "social"
+ },
+ {
+  "name": "Minds",
+  "uri_check": "https://www.minds.com/api/v3/register/validate?username={account}",
+  "e_code": 200,
+  "e_string": "\"valid\":false",
+  "m_code": 200,
+  "m_string": "\"valid\":true",
+  "uri_pretty": "https://www.minds.com/{account}/",
+  "cat": "social"
+ },
+ {
+  "name": "Imgur",
+  "uri_check": "https://api.imgur.com/account/v1/accounts/{account}?client_id=546c25a59c58ad7",
+  "e_code": 200,
+  "e_string": "\"username\":",
+  "m_code": 404,
+  "m_string": "\"code\":\"404\"",
+  "uri_pretty": "https://imgur.com/user/{account}/about",
+  "cat": "images"
+ },
+ {
+  "name": "Tenor",
+  "uri_check": "https://tenor.com/users/{account}",
+  "e_code": 200,
+  "e_string": "class=\"ProfilePage page\"",
+  "m_code": 404,
+  "m_string": "class=\"error-page container page\"",
+  "uri_pretty": null,
+  "cat": "images"
+ },
+ {
+  "name": "Producthunt",
+  "uri_check": "https://www.producthunt.com/@{account}",
+  "e_code": 200,
+  "e_string": "s profile on Product Hunt",
+  "m_code": 404,
+  "m_string": "Product Hunt - All newest Products",
+  "uri_pretty": null,
+  "cat": "business"
+ },
+ {
+  "name": "StackOverflow",
+  "uri_check": "https://api.stackexchange.com/2.3/users?order=desc&sort=name&inname={account}&site=stackoverflow",
+  "e_code": 200,
+  "e_string": "\"items\":[{",
+  "m_code": 200,
+  "m_string": "\"items\":[]",
+  "uri_pretty": "https://stackoverflow.com/users/filter?search={account}",
+  "cat": "coding"
+ },
+ {
+  "name": "Kaggle",
+  "uri_check": "https://www.kaggle.com/{account}",
+  "e_code": 200,
+  "e_string": "property=\"og:username\"",
+  "m_code": 404,
+  "m_string": "<title>Kaggle: Your Home for Data Science</title>",
+  "uri_pretty": null,
+  "cat": "coding"
+ },
+ {
+  "name": "CodePen",
+  "uri_check": "https://codepen.io/{account}",
+  "e_code": 200,
+  "e_string": "property=\"og:url\"",
+  "m_code": 404,
+  "m_string": "data-test-id=\"text-404\"",
+  "uri_pretty": null,
+  "cat": "coding"
+ },
+ {
+  "name": "Replit",
+  "uri_check": "https://replit.com/@{account}",
+  "e_code": 200,
+  "e_string": "\"__typename\":\"User\"",
+  "m_code": 404,
+  "m_string": "\"statusCode\":404",
+  "uri_pretty": null,
+  "cat": "coding"
+ },
+ {
+  "name": "npm",
+  "uri_check": "https://www.npmjs.com/~{account}",
+  "e_code": 200,
+  "e_string": "\"id\":",
+  "m_code": 404,
+  "m_string": "<h1>not found</h1>",
+  "uri_pretty": null,
+  "cat": "coding"
+ },
+ {
+  "name": "pypi",
+  "uri_check": "https://pypi.org/user/{account}/",
+  "e_code": 200,
+  "e_string": "Profile of",
+  "m_code": 404,
+  "m_string": "Page Not Found (404) · PyPI",
+  "uri_pretty": null,
+  "cat": "coding"
+ },
+ {
+  "name": "Keybase",
+  "uri_check": "https://keybase.io/_/api/1.0/user/lookup.json?usernames={account}",
+  "e_code": 200,
+  "e_string": "\"id\":",
+  "m_code": 200,
+  "m_string": "\"them\":[null]",
+  "uri_pretty": "https://keybase.io/{account}",
+  "cat": "social"
+ },
+ {
+  "name": "Gravatar",
+  "uri_check": "https://en.gravatar.com/{account}.json",
+  "e_code": 200,
+  "e_string": "{\"entry\":",
+  "m_code": 404,
+  "m_string": "\"User not found\"",
+  "uri_pretty": "https://en.gravatar.com/{account}",
+  "cat": "social"
+ },
+ {
+  "name": "about.me",
+  "uri_check": "https://about.me/{account}",
+  "e_code": 200,
+  "e_string": " | about.me",
+  "m_code": 404,
+  "m_string": "<title>about.me</title>",
+  "uri_pretty": null,
+  "cat": "social"
+ },
+ {
+  "name": "Linktree",
+  "uri_check": "https://linktr.ee/{account}",
+  "e_code": 200,
+  "e_string": "\"uuid\":",
+  "m_code": 404,
+  "m_string": "\"statusCode\":404",
+  "uri_pretty": null,
+  "cat": "social"
+ },
+ {
+  "name": "Beacons",
+  "uri_check": "https://beacons.ai/{account}",
+  "e_code": 200,
+  "e_string": " - Link in Bio &amp; Creator Tools | Beacons</title>",
+  "m_code": 200,
+  "m_string": "The page you are looking for does not seem to exist anymore",
+  "uri_pretty": null,
+  "cat": "social"
+ },
+ {
+  "name": "Substack",
+  "uri_check": "https://substack.com/api/v1/user/{account}/public_profile",
+  "e_code": 200,
+  "e_string": "\"id\":",
+  "m_code": 404,
+  "m_string": "\"error\":\"profile not found\"",
+  "uri_pretty": "https://substack.com/@{account}",
+  "cat": "social"
+ }
+]

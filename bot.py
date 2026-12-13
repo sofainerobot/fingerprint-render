@@ -1,0 +1,464 @@
+#!/usr/bin/env python3
+"""Fingerprint bot — Telegram copy of fingerprint.to (owner order
+2026-12-13: «دير نسخة منو طبق الاصل هوا ارفدو ديرو بوت»).
+
+Same three search modes as the site: @ Username / Email / Phone.
+Username mode checks the handle across 51 platforms (WhatsMyName
+check definitions, curated popular sites + custom YouTube/X/GitHub/
+Bluesky checks) and returns the profiles that exist, with links.
+Email mode resolves the Gravatar profile and searches the email's
+username part across the same platforms. Phone mode parses the
+number (country, format) and gives WhatsApp/Telegram links.
+The site's paid email/phone database cannot be replicated; the bot
+never invents personal data.
+"""
+import concurrent.futures
+import hashlib
+import json
+import os
+import re
+import sys
+import threading
+import time
+import urllib.parse
+import urllib.request
+
+try:
+    sys.path.insert(0, "/opt/muse/skills/custom-connector-setup/bin")
+    from dynamic_credentials import dynamic_credential_entry, read_json_response
+except Exception:  # Render: no Muse credential store, env vars instead
+    dynamic_credential_entry = None
+    def read_json_response(r):
+        return json.loads(r.read().decode("utf-8", "replace"))
+
+BASE = os.path.dirname(os.path.abspath(__file__))
+CONNECTOR = "custom.telegram-fingerprint-bot"
+OWNER_ID = 8973322722
+SECOND_OWNER_ID = 6098864857
+GATE_CHANNEL = "@sofaineroboot"
+GATE_LINK = "https://t.me/sofaineroboot"
+UA = ("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
+      "(KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36")
+
+with open(os.path.join(BASE, "sites.json"), encoding="utf-8") as f:
+    SITES = json.load(f)
+
+# ------------------------------------------------------------ search engine
+
+def _fetch(url, timeout=10):
+    req = urllib.request.Request(url, headers={"User-Agent": UA,
+                                               "Accept-Language": "en-US"})
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as r:
+            return r.status, r.read(300000).decode("utf-8", "replace"), r.geturl()
+    except urllib.error.HTTPError as e:
+        try:
+            body = e.read(300000).decode("utf-8", "replace")
+        except Exception:
+            body = ""
+        return e.code, body, url
+    except Exception:
+        return None, "", url
+
+def check_site(site, username):
+    url = site["uri_check"].replace("{account}", urllib.parse.quote(username))
+    code, body, _ = _fetch(url)
+    if code is None:
+        return None
+    e_code, e_str = site.get("e_code"), site.get("e_string") or ""
+    m_code, m_str = site.get("m_code"), site.get("m_string") or ""
+    exists = (code == e_code) and (not e_str or e_str in body)
+    missing = (code == m_code) and (not m_str or m_str in body)
+    if exists and not missing:
+        pretty = (site.get("uri_pretty") or site["uri_check"])
+        return pretty.replace("{account}", username)
+    return None
+
+def check_youtube(username):
+    code, body, _ = _fetch(f"https://www.youtube.com/@{username}")
+    if code == 200 and "channelId" in body:
+        return f"https://www.youtube.com/@{username}"
+    return None
+
+def check_x(username):
+    code, body, _ = _fetch(f"https://x.com/{username}")
+    if code == 200 and "This account doesn" not in body and \
+            "doesn't exist" not in body:
+        return f"https://x.com/{username}"
+    return None
+
+def check_github(username):
+    code, body, _ = _fetch(f"https://api.github.com/users/{username}")
+    if code == 200 and '"login"' in body:
+        return f"https://github.com/{username}"
+    return None
+
+def check_bluesky(username):
+    handle = username if "." in username else username + ".bsky.social"
+    code, body, _ = _fetch(
+        "https://public.api.bsky.app/xrpc/app.bsky.actor.getProfile?actor="
+        + urllib.parse.quote(handle))
+    if code == 200 and '"did"' in body:
+        return f"https://bsky.app/profile/{handle}"
+    return None
+
+def check_tiktok(username):
+    # WMN oembed check is flaky (400s); the tikip worker profile API
+    # is reliable from this server (same source as the TikTok-info
+    # bot's country lookup, verified 2026-12-13).
+    url = ("https://shinyfrydgdghfddgsgdgdsgsgggdgdgmouse-a6de."
+           "issam1996kech.workers.dev/api/v1/profile?username="
+           + urllib.parse.quote(username))
+    req = urllib.request.Request(url, headers={
+        "User-Agent": UA, "Accept": "application/json",
+        "Origin": "https://tikip.us", "Referer": "https://tikip.us/"})
+    try:
+        with urllib.request.urlopen(req, timeout=12) as r:
+            data = json.loads(r.read().decode("utf-8", "replace"))
+        user = ((data or {}).get("data") or {}).get("user") or {}
+        if (user.get("uniqueId") or "").lower() == username.lower():
+            return f"https://www.tiktok.com/@{username}"
+    except Exception:
+        pass
+    return None
+
+def _check_igfb(platform, username):
+    # Meta blocks this VM's IP (login wall/400/429 for real and fake
+    # alike, verified 2026-12-13); the check runs from Netlify's IP
+    # via the igfb function on the TikTok-info Mini App site.
+    url = ("https://resilient-cannoli-e32d70.netlify.app"
+           "/.netlify/functions/igfb?platform=" + platform
+           + "&username=" + urllib.parse.quote(username))
+    code, body, _ = _fetch(url, timeout=15)
+    if code != 200:
+        return None
+    try:
+        data = json.loads(body)
+    except Exception:
+        return None
+    if data.get("exists") is True:
+        return f"https://www.{platform}.com/{username}"
+    if data.get("exists") is False:
+        return None
+    return "unknown"  # Meta blocked the check; say so, never guess
+
+def check_instagram(username):
+    # With the owner's own IG session (IG_SESSIONID env var, entered
+    # by him in the Render dashboard — never sent to Muse), the
+    # web_profile_info API answers normally. Without it Meta blocks
+    # every server check, so fall back to the Netlify probe which
+    # honestly reports "unknown".
+    sessionid = os.environ.get("IG_SESSIONID", "").strip()
+    if sessionid:
+        url = ("https://www.instagram.com/api/v1/users/web_profile_info/"
+               "?username=" + urllib.parse.quote(username))
+        req = urllib.request.Request(url, headers={
+            "User-Agent": UA, "x-ig-app-id": "936619743392459",
+            "Accept": "application/json",
+            "Cookie": f"sessionid={sessionid}"})
+        try:
+            with urllib.request.urlopen(req, timeout=12) as r:
+                data = json.loads(r.read().decode("utf-8", "replace"))
+            user = ((data or {}).get("data") or {}).get("user") or {}
+            if (user.get("username") or "").lower() == username.lower():
+                return f"https://www.instagram.com/{username}"
+            return "unknown"
+        except urllib.error.HTTPError as e:
+            if e.code == 404:
+                return None
+            return "unknown"
+        except Exception:
+            return "unknown"
+    return _check_igfb("instagram", username)
+
+def check_facebook(username):
+    return _check_igfb("facebook", username)
+
+CUSTOM = [("TikTok", check_tiktok), ("Instagram", check_instagram),
+          ("Facebook", check_facebook), ("YouTube", check_youtube),
+          ("X (Twitter)", check_x), ("GitHub", check_github),
+          ("Bluesky", check_bluesky)]
+
+def search_username(username):
+    """Return ([(platform, url), ...], [unverifiable platform, ...])."""
+    jobs = []
+    with concurrent.futures.ThreadPoolExecutor(max_workers=24) as ex:
+        for site in SITES:
+            if site["name"] in ("TikTok", "Instagram", "Facebook"):
+                continue  # custom reliable check below
+            jobs.append((site["name"], ex.submit(check_site, site, username)))
+        for name, fn in CUSTOM:
+            jobs.append((name, ex.submit(fn, username)))
+        found, unknown = [], []
+        for name, fut in jobs:
+            try:
+                url = fut.result(timeout=25)
+            except Exception:
+                url = None
+            if url == "unknown":
+                unknown.append(name)
+            elif url:
+                found.append((name, url))
+    order = ["TikTok", "Instagram", "YouTube", "X (Twitter)", "Facebook",
+             "Telegram", "Snapchat", "Threads", "Reddit", "Twitch", "Kick"]
+    found.sort(key=lambda x: order.index(x[0]) if x[0] in order else 99)
+    return found, unknown
+
+def search_email(email):
+    """Gravatar profile + username-part platform search."""
+    lines = []
+    digest = hashlib.md5(email.strip().lower().encode()).hexdigest()
+    code, body, _ = _fetch(f"https://en.gravatar.com/{digest}.json")
+    if code == 200:
+        try:
+            entry = (json.loads(body).get("entry") or [{}])[0]
+            name = entry.get("displayName") or entry.get("preferredUsername")
+            if name:
+                lines.append(f"👤 الاسم (Gravatar): {name}")
+            for acc in entry.get("accounts") or []:
+                if acc.get("url"):
+                    lines.append(f"🔗 {acc.get('shortname', 'حساب')}: {acc['url']}")
+        except Exception:
+            pass
+    username = email.split("@")[0]
+    username = re.sub(r"[^A-Za-z0-9._-]", "", username)
+    found, _unknown = search_username(username) if len(username) >= 2 else ([], [])
+    return lines, username, found
+
+PHONE_CODES = {
+    "213": ("الجزائر", "🇩🇿"), "212": ("المغرب", "🇲🇦"),
+    "216": ("تونس", "🇹🇳"), "20": ("مصر", "🇪🇬"),
+    "966": ("السعودية", "🇸🇦"), "971": ("الإمارات", "🇦🇪"),
+    "974": ("قطر", "🇶🇹"), "965": ("الكويت", "🇰🇼"),
+    "33": ("فرنسا", "🇫🇷"), "34": ("إسبانيا", "🇪🇸"),
+    "39": ("إيطاليا", "🇮🇹"), "44": ("بريطانيا", "🇬🇧"),
+    "49": ("ألمانيا", "🇩🇪"), "1": ("أمريكا/كندا", "🇺🇸"),
+    "90": ("تركيا", "🇹🇷"), "7": ("روسيا", "🇷🇺"),
+}
+
+def search_phone(raw):
+    digits = re.sub(r"\D", "", raw)
+    if digits.startswith("00"):
+        digits = digits[2:]
+    country = None
+    for length in (3, 2, 1):
+        if digits[:length] in PHONE_CODES:
+            country = PHONE_CODES[digits[:length]]
+            break
+    return digits, country
+
+# ------------------------------------------------------------ Telegram API
+
+def bot_url(method):
+    token = os.environ.get("BOT_TOKEN", "").strip()
+    if token:  # Render deployment: owner entered the token himself
+        return f"https://api.telegram.org/bot{token}/{method}"
+    entry = dynamic_credential_entry(CONNECTOR, "access_token")
+    surrogate = str(entry["surrogate"]).strip()
+    return f"https://api.telegram.org/bot{surrogate}/{method}"
+
+def tg(method, params=None, timeout=35):
+    data = json.dumps(params or {}).encode() if params is not None else None
+    req = urllib.request.Request(
+        bot_url(method), data=data,
+        headers={"Content-Type": "application/json"} if data else {},
+        method="POST" if data else "GET")
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as r:
+            return read_json_response(r)
+    except Exception as e:
+        print(f"tg {method} failed: {e}", flush=True)
+        return None
+
+def send(chat_id, text, markup=None):
+    params = {"chat_id": chat_id, "text": text,
+              "disable_web_page_preview": True}
+    if markup:
+        params["reply_markup"] = markup
+    return tg("sendMessage", params)
+
+def gate_ok(uid):
+    if uid in (OWNER_ID, SECOND_OWNER_ID):
+        return True
+    res = tg("getChatMember", {"chat_id": GATE_CHANNEL, "user_id": uid})
+    if not res or not res.get("ok"):
+        return True
+    return res["result"].get("status") in (
+        "member", "administrator", "creator", "restricted")
+
+def gate_screen(chat_id):
+    send(chat_id,
+         "🔒 باش تستعمل البوت، اشترك في القناة أولاً:\n"
+         f"📢 {GATE_LINK}\n"
+         "وبعدها اضغط «✅ اشتركت»",
+         {"inline_keyboard": [
+             [{"text": "📢 الاشتراك في القناة", "url": GATE_LINK}],
+             [{"text": "✅ اشتركت", "callback_data": "gate:check"}]]})
+
+# ------------------------------------------------------------ handling
+
+WELCOME = ("🔍 Fingerprint | البحث على الحسابات\n\n"
+           "ابحث باليوزر، الإيميل ولا رقم الهاتف عبر المنصات:\n"
+           "اختر طريقة البحث 👇\n\n"
+           "Search by username, email or phone across platforms.")
+
+MODE_KB = {"inline_keyboard": [[
+    {"text": "@ Username", "callback_data": "mode:username"},
+    {"text": "✉️ Email", "callback_data": "mode:email"},
+    {"text": "📞 Phone", "callback_data": "mode:phone"}]]}
+
+PROMPTS = {
+    "username": "✍️ ابعث اسم المستخدم (مثال: sofainerobot)",
+    "email": "✍️ ابعث الإيميل (مثال: name@gmail.com)",
+    "phone": "✍️ ابعث رقم الهاتف بالكود الدولي (مثال: +213600000000)",
+}
+
+_modes = {}   # uid -> mode
+_busy = set()
+
+def welcome_screen(chat_id):
+    send(chat_id, WELCOME, MODE_KB)
+
+def do_search(chat_id, uid, mode, query):
+    try:
+        if mode == "email":
+            lines, username, found = search_email(query)
+            head = [f"✉️ الإيميل: {query}"] + lines
+            if found:
+                head.append(f"\n🔍 حسابات بنفس الاسم «{username}»:")
+                head += [f"• {n}: {u}" for n, u in found]
+            else:
+                head.append(f"\n❌ ما لقيت حتى حساب باسم «{username}»")
+            send(chat_id, "\n".join(head), MODE_KB)
+        elif mode == "phone":
+            digits, country = search_phone(query)
+            lines = [f"📞 الرقم: +{digits}"]
+            if country:
+                lines.append(f"🌍 الدولة: {country[0]} {country[1]}")
+            lines.append(f"💬 واتساب: https://wa.me/{digits}")
+            lines.append(f"✈️ تيليغرام: https://t.me/+{digits}")
+            send(chat_id, "\n".join(lines), MODE_KB)
+        else:
+            found, unknown = search_username(query)
+            if found:
+                lines = [f"🔍 النتائج لـ @{query} ({len(found)} حساب):"]
+                lines += [f"• {n}: {u}" for n, u in found]
+            else:
+                lines = [f"❌ ما لقيت حتى حساب باليوزر @{query}"]
+            if unknown:
+                lines.append("⚠️ ما قدرناش نتأكدو من: " + "، ".join(unknown)
+                             + " (يحجبو الفحص)")
+            send(chat_id, "\n".join(lines), MODE_KB)
+    except Exception as e:
+        print("search failed:", e, flush=True)
+        send(chat_id, "❌ صرا مشكل، عاود جرّب بعد شوية", MODE_KB)
+    finally:
+        _busy.discard(uid)
+
+def handle_message(msg):
+    chat_id = msg["chat"]["id"]
+    uid = (msg.get("from") or {}).get("id")
+    text = (msg.get("text") or "").strip()
+    if not text or not uid:
+        return
+    if text.startswith("/start") or text.startswith("/help"):
+        if not gate_ok(uid):
+            gate_screen(chat_id)
+            return
+        welcome_screen(chat_id)
+        return
+    if msg["chat"].get("type") != "private":
+        return
+    if not gate_ok(uid):
+        gate_screen(chat_id)
+        return
+    mode = _modes.get(uid)
+    if not mode:
+        # Guess the mode from the input shape, like the site's tabs.
+        if "@" in text and "." in text.split("@")[-1]:
+            mode = "email"
+        elif re.fullmatch(r"\+?[\d\s-]{7,}", text):
+            mode = "phone"
+        else:
+            mode = "username"
+    query = text.lstrip("@").split()[0] if mode == "username" else text
+    if mode == "username" and not re.fullmatch(r"[A-Za-z0-9._-]{2,30}", query):
+        send(chat_id, "✍️ ابعث اسم مستخدم صحيح (حروف وأرقام برك)", MODE_KB)
+        return
+    if mode == "email" and not re.fullmatch(r"[^@\s]+@[^@\s]+\.[^@\s]+", query):
+        send(chat_id, "✍️ ابعث إيميل صحيح (مثال: name@gmail.com)", MODE_KB)
+        return
+    if uid in _busy:
+        send(chat_id, "⏳ صبر شوية، البحث الأول مازال خدام")
+        return
+    _busy.add(uid)
+    send(chat_id, "🔍 راني نحوس…")
+    threading.Thread(target=do_search, args=(chat_id, uid, mode, query),
+                     daemon=True).start()
+
+def handle_callback(cb):
+    uid = (cb.get("from") or {}).get("id")
+    chat_id = ((cb.get("message") or {}).get("chat") or {}).get("id")
+    data = cb.get("data") or ""
+    tg("answerCallbackQuery", {"callback_query_id": cb["id"]})
+    if not chat_id or not uid:
+        return
+    if data == "gate:check":
+        if gate_ok(uid):
+            welcome_screen(chat_id)
+        else:
+            gate_screen(chat_id)
+    elif data.startswith("mode:"):
+        mode = data.split(":", 1)[1]
+        if mode in PROMPTS:
+            _modes[uid] = mode
+            send(chat_id, PROMPTS[mode])
+
+def _health_server():
+    # Render web services must bind $PORT; polling runs in main.
+    from http.server import BaseHTTPRequestHandler, HTTPServer
+    class H(BaseHTTPRequestHandler):
+        def do_GET(self):
+            self.send_response(200)
+            self.end_headers()
+            self.wfile.write(b"fingerprint-bot ok")
+        def log_message(self, *a):
+            pass
+    port = int(os.environ.get("PORT", "10000"))
+    HTTPServer(("0.0.0.0", port), H).serve_forever()
+
+def main():
+    if os.environ.get("PORT"):
+        threading.Thread(target=_health_server, daemon=True).start()
+    me = tg("getMe")
+    username = ""
+    if me and me.get("ok"):
+        username = me["result"].get("username", "")
+    tg("setMyCommands", {"commands": [
+        {"command": "start", "description": "بدء البوت"},
+        {"command": "help", "description": "المساعدة"}]})
+    tg("setMyDescription", {"description":
+        "🔍 Search by username, email or phone across platforms.\n"
+        "ابحث باليوزر، الإيميل ولا رقم الهاتف عبر المنصات."})
+    print(f"fingerprint-bot polling as @{username}", flush=True)
+    offset = 0
+    while True:
+        res = tg("getUpdates", {"offset": offset, "timeout": 30,
+                                "allowed_updates": ["message",
+                                                    "callback_query"]},
+                 timeout=40)
+        if not res or not res.get("ok"):
+            time.sleep(3)
+            continue
+        for upd in res["result"]:
+            offset = upd["update_id"] + 1
+            try:
+                if "message" in upd:
+                    handle_message(upd["message"])
+                elif "callback_query" in upd:
+                    handle_callback(upd["callback_query"])
+            except Exception as e:
+                print("update failed:", e, flush=True)
+
+if __name__ == "__main__":
+    main()
