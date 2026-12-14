@@ -206,6 +206,60 @@ def _parse_ig_cookies(raw):
         return cookies, "IG_COOKIES-header"
     return {}, "IG_COOKIES-unparsed"
 
+def _wayback_exists(domain, username):
+    # A recent (last ~2 years) archived 200 of the profile URL is
+    # solid evidence the account exists; absence proves nothing
+    # (obscure accounts are never archived), so this only ever
+    # answers True/None, never False. Verified 2026-12-14:
+    # cristiano archived on both Meta domains, a made-up handle
+    # returns no rows.
+    import datetime
+    since = str(datetime.date.today().year - 2)
+    url = ("https://web.archive.org/cdx/search/cdx?url=" + domain + "/"
+           + urllib.parse.quote(username)
+           + "&output=json&from=" + since
+           + "&filter=statuscode:200&limit=1")
+    code, body, _ = _fetch(url, timeout=15)
+    if code != 200:
+        return None
+    try:
+        rows = json.loads(body)
+    except Exception:
+        return None
+    if isinstance(rows, list) and len(rows) > 1:
+        return True
+    return None
+
+def _igapi_check(username):
+    # IGAPI (igapi.app): free plan 100,000 requests/30 days, no
+    # card, no Instagram login. The owner signs up himself and
+    # puts the key in Render as IGAPI_KEY (never sent to Muse).
+    # 200 + exact username = exists, 404 = does not exist.
+    global LAST_IG_DIAG
+    api_key = os.environ.get("IGAPI_KEY", "").strip()
+    if not api_key:
+        return "unknown"
+    url = ("https://igapi.app/api/v1/profile/"
+           + urllib.parse.quote(username.lower()))
+    req = urllib.request.Request(url, headers={
+        "User-Agent": UA, "Accept": "application/json",
+        "Authorization": "Bearer " + api_key})
+    try:
+        with urllib.request.urlopen(req, timeout=20) as r:
+            data = json.loads(r.read().decode("utf-8", "replace"))
+        if (data.get("username") or "").lower() == username.lower():
+            LAST_IG_DIAG = "ok via IGAPI"
+            return f"https://www.instagram.com/{username}"
+        LAST_IG_DIAG = "IGAPI 200 but username mismatch"
+    except urllib.error.HTTPError as e:
+        if e.code == 404:
+            LAST_IG_DIAG = "ok via IGAPI (404, no such account)"
+            return None
+        LAST_IG_DIAG = f"IGAPI HTTP {e.code}"
+    except Exception as e:
+        LAST_IG_DIAG = f"IGAPI {type(e).__name__}"
+    return "unknown"
+
 def check_instagram(username):
     # With the owner's own IG session (IG_SESSIONID env var, entered
     # by him in the Render dashboard — never sent to Muse), the
@@ -217,6 +271,10 @@ def check_instagram(username):
     hit = _IG_CACHE.get(key)
     if hit and time.time() - hit[0] < 12 * 3600:
         return hit[1]
+    via_api = _igapi_check(username)
+    if via_api != "unknown":
+        _IG_CACHE[key] = (time.time(), via_api)
+        return via_api
     # Prefer the full cookie export (IG_COOKIES, Netscape or
     # "a=b; c=d" form): a lone sessionid from a datacenter IP gets
     # soft-blocked by Instagram. IG_SESSIONID alone still works.
@@ -237,6 +295,11 @@ def check_instagram(username):
         LAST_IG_DIAG = ("IG_COOKIES present but unparsed, no IG_SESSIONID"
                         if src == "IG_COOKIES-unparsed"
                         else "no IG_COOKIES/IG_SESSIONID env var")
+        if _wayback_exists("instagram.com", username):
+            LAST_IG_DIAG = "ok via Wayback archive"
+            result = f"https://www.instagram.com/{username}"
+            _IG_CACHE[key] = (time.time(), result)
+            return result
         return _check_igfb("instagram", username)
     # Owner-only diag names the cookie source + which cookies were
     # loaded (names only, never values) so a paste/format problem
@@ -295,6 +358,12 @@ def check_instagram(username):
                 LAST_IG_DIAG = f"HTTP {e.code} + search {type(e2).__name__}"
     except Exception as e:
         LAST_IG_DIAG = type(e).__name__
+    if result == "unknown" and _wayback_exists("instagram.com", username):
+        # Meta blocked the live check (429 from Render's IP even
+        # with the owner's full cookies, confirmed 2026-12-13),
+        # but a recent archived profile proves the account exists.
+        LAST_IG_DIAG += " | ok via Wayback archive"
+        result = f"https://www.instagram.com/{username}"
     if result == "unknown":
         LAST_IG_DIAG += f" | src={src_label}"
     if result != "unknown":
@@ -302,6 +371,23 @@ def check_instagram(username):
     return result
 
 def check_facebook(username):
+    # Graph picture endpoint answers without any login for Pages
+    # (verified 2026-12-14: cristiano/meta return picture data, a
+    # made-up handle errors). Personal profiles error too, so a
+    # negative here proves nothing — fall through to the archive
+    # evidence, then the Netlify probe.
+    url = ("https://graph.facebook.com/" + urllib.parse.quote(username)
+           + "/picture?redirect=false")
+    code, body, _ = _fetch(url, timeout=15)
+    if code == 200:
+        try:
+            data = json.loads(body)
+        except Exception:
+            data = {}
+        if (data.get("data") or {}).get("url"):
+            return f"https://www.facebook.com/{username}"
+    if _wayback_exists("facebook.com", username):
+        return f"https://www.facebook.com/{username}"
     return _check_igfb("facebook", username)
 
 CUSTOM = [("TikTok", check_tiktok), ("Instagram", check_instagram),
