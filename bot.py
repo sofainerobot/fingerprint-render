@@ -410,7 +410,7 @@ def _socially_fb_check(username):
             if outcome == "found":
                 LAST_FB_DIAG = "ok via socially"
                 return f"https://www.facebook.com/{username}"
-            if outcome in ("not_found", "not-found"):
+            if outcome in ("not_found", "not-found", "notFound"):
                 LAST_FB_DIAG = "ok via socially (not found)"
                 return None
             if outcome:
