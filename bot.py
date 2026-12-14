@@ -370,6 +370,47 @@ def check_instagram(username):
         _IG_CACHE[key] = (time.time(), result)
     return result
 
+def _socially_fb_check(username):
+    # socially.run: free plan 200 credits/month, no card. The
+    # owner signs up himself and puts the key in Render as
+    # SOCIALLY_KEY (never sent to Muse). POST /v1/profiles/lookup
+    # answers an outcome union: found / not_found / undecided.
+    api_key = (os.environ.get("SOCIALLY_KEY", "").strip()
+               or os.environ.get("FB_API_KEY", "").strip())
+    if not api_key:
+        return "unknown"
+    payload = json.dumps({"input": "facebook.com/" + username,
+                          "posts": 0}).encode()
+    req = urllib.request.Request(
+        "https://api.socially.run/v1/profiles/lookup", data=payload,
+        headers={"User-Agent": UA, "Accept": "application/json",
+                 "Content-Type": "application/json",
+                 "Authorization": "Bearer " + api_key})
+    try:
+        with urllib.request.urlopen(req, timeout=30) as r:
+            data = json.loads(r.read().decode("utf-8", "replace"))
+    except urllib.error.HTTPError as e:
+        if e.code == 404:
+            return None
+        return "unknown"
+    except Exception:
+        return "unknown"
+    # The answer may sit in an envelope (data/meta); find the
+    # outcome wherever it lives instead of assuming one shape.
+    stack = [data]
+    while stack:
+        node = stack.pop()
+        if isinstance(node, dict):
+            outcome = node.get("outcome")
+            if outcome == "found":
+                return f"https://www.facebook.com/{username}"
+            if outcome in ("not_found", "not-found"):
+                return None
+            stack.extend(node.values())
+        elif isinstance(node, list):
+            stack.extend(node)
+    return "unknown"
+
 def check_facebook(username):
     # Graph picture endpoint answers without any login for Pages
     # (verified 2026-12-14: cristiano/meta return picture data, a
@@ -388,6 +429,11 @@ def check_facebook(username):
             return f"https://www.facebook.com/{username}"
     if _wayback_exists("facebook.com", username):
         return f"https://www.facebook.com/{username}"
+    # Paid-credit check last, so the free 200/month are only spent
+    # on handles the free surfaces could not settle.
+    via_api = _socially_fb_check(username)
+    if via_api != "unknown":
+        return via_api
     return _check_igfb("facebook", username)
 
 CUSTOM = [("TikTok", check_tiktok), ("Instagram", check_instagram),
