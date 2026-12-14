@@ -143,6 +143,7 @@ def _check_igfb(platform, username):
     return "unknown"  # Meta blocked the check; say so, never guess
 
 LAST_IG_DIAG = "not-run"
+LAST_FB_DIAG = "not-run"
 _IG_CACHE = {}  # username -> (ts, result); spares IG from repeat hits
 _IG_KEEP = ("sessionid", "ds_user_id", "csrftoken", "mid", "ig_did",
             "rur", "ig_nrcb", "datr")
@@ -375,9 +376,11 @@ def _socially_fb_check(username):
     # owner signs up himself and puts the key in Render as
     # SOCIALLY_KEY (never sent to Muse). POST /v1/profiles/lookup
     # answers an outcome union: found / not_found / undecided.
+    global LAST_FB_DIAG
     api_key = (os.environ.get("SOCIALLY_KEY", "").strip()
                or os.environ.get("FB_API_KEY", "").strip())
     if not api_key:
+        LAST_FB_DIAG = "no SOCIALLY_KEY env var"
         return "unknown"
     payload = json.dumps({"input": "facebook.com/" + username,
                           "posts": 0}).encode()
@@ -390,10 +393,12 @@ def _socially_fb_check(username):
         with urllib.request.urlopen(req, timeout=30) as r:
             data = json.loads(r.read().decode("utf-8", "replace"))
     except urllib.error.HTTPError as e:
+        LAST_FB_DIAG = f"socially HTTP {e.code}"
         if e.code == 404:
             return None
         return "unknown"
-    except Exception:
+    except Exception as e:
+        LAST_FB_DIAG = f"socially {type(e).__name__}"
         return "unknown"
     # The answer may sit in an envelope (data/meta); find the
     # outcome wherever it lives instead of assuming one shape.
@@ -403,9 +408,13 @@ def _socially_fb_check(username):
         if isinstance(node, dict):
             outcome = node.get("outcome")
             if outcome == "found":
+                LAST_FB_DIAG = "ok via socially"
                 return f"https://www.facebook.com/{username}"
             if outcome in ("not_found", "not-found"):
+                LAST_FB_DIAG = "ok via socially (not found)"
                 return None
+            if outcome:
+                LAST_FB_DIAG = f"socially outcome={outcome}"
             stack.extend(node.values())
         elif isinstance(node, list):
             stack.extend(node)
@@ -723,6 +732,8 @@ def do_search(chat_id, uid, mode, query):
                              + " (يحجبو الفحص)")
             if uid in (OWNER_ID, SECOND_OWNER_ID) and "Instagram" in unknown:
                 lines.append(f"🛠️ IG diag: {LAST_IG_DIAG}")
+            if uid in (OWNER_ID, SECOND_OWNER_ID) and "Facebook" in unknown:
+                lines.append(f"🛠️ FB diag: {LAST_FB_DIAG}")
             send(chat_id, "\n".join(lines), MODE_KB)
     except Exception as e:
         print("search failed:", e, flush=True)
