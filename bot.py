@@ -773,6 +773,7 @@ def handle_message(msg):
         if not gate_ok(uid):
             gate_screen(chat_id)
             return
+        _modes.pop(uid, None)
         welcome_screen(chat_id)
         return
     if msg["chat"].get("type") != "private":
@@ -782,19 +783,23 @@ def handle_message(msg):
         return
     mode = _modes.get(uid)
     if not mode:
-        # Guess the mode from the input shape, like the site's tabs.
-        if "@" in text and "." in text.split("@")[-1]:
-            mode = "email"
-        elif re.fullmatch(r"\+?[\d\s-]{7,}", text):
-            mode = "phone"
-        else:
-            mode = "username"
+        # No guessing: the user must press a mode button first,
+        # and each mode searches only its own kind of input.
+        send(chat_id, "👇 اختر أولًا واش راك تحوس: يوزر، إيميل ولا رقم هاتف",
+             MODE_KB)
+        return
     query = text.lstrip("@").split()[0] if mode == "username" else text
     if mode == "username" and not re.fullmatch(r"[A-Za-z0-9._-]{2,30}", query):
-        send(chat_id, "✍️ ابعث اسم مستخدم صحيح (حروف وأرقام برك)", MODE_KB)
+        send(chat_id, "✍️ راك في خانة اليوزر: ابعث اسم مستخدم برك "
+                      "(بلا @ وبلا مسافات)، ولا بدّل الخانة من الأزرار", MODE_KB)
         return
     if mode == "email" and not re.fullmatch(r"[^@\s]+@[^@\s]+\.[^@\s]+", query):
-        send(chat_id, "✍️ ابعث إيميل صحيح (مثال: name@gmail.com)", MODE_KB)
+        send(chat_id, "✍️ راك في خانة الإيميل: ابعث إيميل صحيح "
+                      "(مثال: name@gmail.com)، ولا بدّل الخانة من الأزرار", MODE_KB)
+        return
+    if mode == "phone" and not re.fullmatch(r"\+?[\d\s-]{7,15}", query):
+        send(chat_id, "✍️ راك في خانة الهاتف: ابعث رقم هاتف بالكود الدولي "
+                      "(مثال: +213600000000)، ولا بدّل الخانة من الأزرار", MODE_KB)
         return
     if uid in _busy:
         send(chat_id, "⏳ صبر شوية، البحث الأول مازال خدام")
