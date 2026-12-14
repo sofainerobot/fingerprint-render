@@ -860,8 +860,7 @@ def main():
     if me and me.get("ok"):
         username = me["result"].get("username", "")
     tg("setMyCommands", {"commands": [
-        {"command": "start", "description": "بدء البوت"},
-        {"command": "help", "description": "المساعدة"}]})
+        {"command": "start", "description": "بدء البوت"}]})
     tg("setMyDescription", {"description":
         "🔍 Search by username, email or phone across platforms.\n"
         "ابحث باليوزر، الإيميل ولا رقم الهاتف عبر المنصات."})
