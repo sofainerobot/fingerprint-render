@@ -682,8 +682,7 @@ def do_broadcast(chat_id, msg):
 WELCOME = ("🔍 Fingerprint | البحث على الحسابات\n\n"
            "ابحث باليوزر، الإيميل ولا رقم الهاتف عبر المنصات:\n"
            "اختر طريقة البحث 👇\n\n"
-           "Search by username, email or phone across platforms.\n\n"
-           "👑 Owner: @filaaman")
+           "Search by username, email or phone across platforms.")
 
 MODE_KB = {"inline_keyboard": [[
     {"text": "@ Username", "callback_data": "mode:username"},
