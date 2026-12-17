@@ -559,7 +559,7 @@ def gate_ok(uid):
 
 def gate_screen(chat_id):
     send(chat_id,
-         "🔒 باش تستعمل البوت، اشترك في القناة أولاً:\n"
+         "🔒 لاستخدام البوت، اشترك في القناة أولاً:\n"
          f"📢 {GATE_LINK}\n"
          "وبعدها اضغط «✅ اشتركت»",
          {"inline_keyboard": [
@@ -612,7 +612,7 @@ def maint_on():
     return _admin_state["maintenance"]
 
 def admin_kb():
-    maint = "🛠️ الصيانة: مشغّلة ⏸" if maint_on() else "🛠️ الصيانة: طافية ▶️"
+    maint = "🛠️ الصيانة: مشغّلة ⏸" if maint_on() else "🛠️ الصيانة: متوقفة ▶️"
     return {"inline_keyboard": [
         [{"text": "📊 الإحصائيات", "callback_data": "adm:stats"},
          {"text": "📣 إذاعة", "callback_data": "adm:broadcast"}],
@@ -621,9 +621,9 @@ def admin_kb():
 
 def admin_home_text():
     return ("🛠️ لوحة الأدمن — Fingerprint 🔍\n\n"
-            f"👥 المستخدمين: {len(_admin_state['users'])}\n"
+            f"👥 المستخدمون: {len(_admin_state['users'])}\n"
             f"🔍 عمليات البحث: {_admin_state['searches']}\n"
-            f"🛠️ الصيانة: {'مشغّلة ⏸' if maint_on() else 'طافية ▶️'}")
+            f"🛠️ الصيانة: {'مشغّلة ⏸' if maint_on() else 'متوقفة ▶️'}")
 
 def _edit_or_send(chat_id, msg_id, text, markup):
     if msg_id:
@@ -646,7 +646,7 @@ def handle_admin_callback(cb, chat_id, msg_id, data):
     if data == "adm:stats":
         _edit_or_send(chat_id, msg_id,
                       "📊 إحصائيات Fingerprint\n\n"
-                      f"👥 المستخدمين المتتبَّعين: {len(_admin_state['users'])}\n"
+                      f"👥 المستخدمون المتتبَّعون: {len(_admin_state['users'])}\n"
                       f"🔍 عمليات البحث: {_admin_state['searches']}\n"
                       "• العدادات تتصفّر مع كل إعادة نشر في Render.",
                       {"inline_keyboard": [[
@@ -654,9 +654,9 @@ def handle_admin_callback(cb, chat_id, msg_id, data):
                            "callback_data": "adm:home"}]]})
     elif data == "adm:broadcast":
         _pending_broadcast.add(uid)
-        send(chat_id, "📣 ابعث رسالة الإذاعة ضوك (نص، صورة، فيديو…) "
-                      "وننسخها لكل المستخدمين المتتبَّعين.\n"
-                      "للإلغاء ابعث /cancel")
+        send(chat_id, "📣 أرسل رسالة الإذاعة الآن (نص، صورة، فيديو…) "
+                      "وسننسخها إلى جميع المستخدمين المتتبَّعين.\n"
+                      "للإلغاء أرسل /cancel")
     elif data == "adm:maint":
         with _admin_lock:
             _admin_state["maintenance"] = not _admin_state["maintenance"]
@@ -675,12 +675,12 @@ def do_broadcast(chat_id, msg):
         if res and res.get("ok"):
             ok += 1
         time.sleep(0.05)
-    send(chat_id, f"📣 الإذاعة وصلت لـ {ok} من {len(users)} مستخدم.")
+    send(chat_id, f"📣 الإذاعة وصلت إلى {ok} من {len(users)} مستخدم.")
 
 # ------------------------------------------------------------ handling
 
 WELCOME = ("🔍 Fingerprint | البحث على الحسابات\n\n"
-           "ابحث باليوزر، الإيميل ولا رقم الهاتف عبر المنصات:\n"
+           "ابحث باسم المستخدم، البريد الإلكتروني أو رقم الهاتف عبر المنصات:\n"
            "اختر طريقة البحث 👇\n\n"
            "Search by username, email or phone across platforms.")
 
@@ -690,9 +690,9 @@ MODE_KB = {"inline_keyboard": [[
     {"text": "📞 Phone", "callback_data": "mode:phone"}]]}
 
 PROMPTS = {
-    "username": "✍️ ابعث اسم المستخدم (مثال: sofainerobot)",
-    "email": "✍️ ابعث الإيميل (مثال: name@gmail.com)",
-    "phone": "✍️ ابعث رقم الهاتف بالكود الدولي (مثال: +213600000000)",
+    "username": "✍️ أرسل اسم المستخدم (مثال: sofainerobot)",
+    "email": "✍️ أرسل البريد الإلكتروني (مثال: name@gmail.com)",
+    "phone": "✍️ أرسل رقم الهاتف بالرمز الدولي (مثال: +213600000000)",
 }
 
 _modes = {}   # uid -> mode
@@ -710,7 +710,7 @@ def do_search(chat_id, uid, mode, query):
                 head.append(f"\n🔍 حسابات بنفس الاسم «{username}»:")
                 head += [f"• {n}: {u}" for n, u in found]
             else:
-                head.append(f"\n❌ ما لقيت حتى حساب باسم «{username}»")
+                head.append(f"\n❌ لم أجد أي حساب باسم «{username}»")
             send(chat_id, "\n".join(head), MODE_KB)
         elif mode == "phone":
             digits, country = search_phone(query)
@@ -726,10 +726,10 @@ def do_search(chat_id, uid, mode, query):
                 lines = [f"🔍 النتائج لـ @{query} ({len(found)} حساب):"]
                 lines += [f"• {n}: {u}" for n, u in found]
             else:
-                lines = [f"❌ ما لقيت حتى حساب باليوزر @{query}"]
+                lines = [f"❌ لم أجد أي حساب باسم المستخدم @{query}"]
             if unknown:
-                lines.append("⚠️ ما قدرناش نتأكدو من: " + "، ".join(unknown)
-                             + " (يحجبو الفحص)")
+                lines.append("⚠️ تعذّر التحقق من: " + "، ".join(unknown)
+                             + " (تحجب الفحص)")
             if uid in (OWNER_ID, SECOND_OWNER_ID) and "Instagram" in unknown:
                 lines.append(f"🛠️ IG diag: {LAST_IG_DIAG}")
             if uid in (OWNER_ID, SECOND_OWNER_ID) and "Facebook" in unknown:
@@ -737,7 +737,7 @@ def do_search(chat_id, uid, mode, query):
             send(chat_id, "\n".join(lines), MODE_KB)
     except Exception as e:
         print("search failed:", e, flush=True)
-        send(chat_id, "❌ صرا مشكل، عاود جرّب بعد شوية", MODE_KB)
+        send(chat_id, "❌ حدثت مشكلة، أعد المحاولة بعد قليل", MODE_KB)
     finally:
         _busy.discard(uid)
 
@@ -751,7 +751,7 @@ def handle_message(msg):
         track_user(uid)
     if maint_on() and not is_owner(uid):
         if msg["chat"].get("type") == "private":
-            send(chat_id, "🛠️ البوت متوقف للصيانة، نرجعو قريب إن شاء الله.")
+            send(chat_id, "🛠️ البوت متوقف للصيانة، سنعود قريبًا إن شاء الله.")
         return
     if text.startswith("/admin"):
         if is_owner(uid):
@@ -762,7 +762,7 @@ def handle_message(msg):
     if is_owner(uid) and uid in _pending_broadcast:
         _pending_broadcast.discard(uid)
         if text.startswith("/cancel"):
-            send(chat_id, "❌ تلغات الإذاعة.")
+            send(chat_id, "❌ أُلغيت الإذاعة.")
         elif not text.startswith("/"):
             threading.Thread(target=do_broadcast, args=(chat_id, msg),
                              daemon=True).start()
@@ -785,30 +785,30 @@ def handle_message(msg):
     if not mode:
         # No guessing: the user must press a mode button first,
         # and each mode searches only its own kind of input.
-        send(chat_id, "👇 اختر أولًا واش راك تحوس: يوزر، إيميل ولا رقم هاتف",
+        send(chat_id, "👇 اختر أولًا عمّا تبحث: اسم مستخدم، بريد إلكتروني أو رقم هاتف",
              MODE_KB)
         return
     query = text.lstrip("@").split()[0] if mode == "username" else text
     if mode == "username" and not re.fullmatch(r"[A-Za-z0-9._-]{2,30}", query):
-        send(chat_id, "✍️ راك في خانة اليوزر: ابعث اسم مستخدم برك "
-                      "(بلا @ وبلا مسافات)، ولا بدّل الخانة من الأزرار", MODE_KB)
+        send(chat_id, "✍️ أنت في خانة اسم المستخدم: أرسل اسم مستخدم فقط "
+                      "(دون @ ودون مسافات)، أو بدّل الخانة من الأزرار", MODE_KB)
         return
     if mode == "email" and not re.fullmatch(r"[^@\s]+@[^@\s]+\.[^@\s]+", query):
-        send(chat_id, "✍️ راك في خانة الإيميل: ابعث إيميل صحيح "
-                      "(مثال: name@gmail.com)، ولا بدّل الخانة من الأزرار", MODE_KB)
+        send(chat_id, "✍️ أنت في خانة البريد الإلكتروني: أرسل بريدًا إلكترونيًا صحيحًا "
+                      "(مثال: name@gmail.com)، أو بدّل الخانة من الأزرار", MODE_KB)
         return
     if mode == "phone" and not re.fullmatch(r"\+?[\d\s-]{7,15}", query):
-        send(chat_id, "✍️ راك في خانة الهاتف: ابعث رقم هاتف بالكود الدولي "
-                      "(مثال: +213600000000)، ولا بدّل الخانة من الأزرار", MODE_KB)
+        send(chat_id, "✍️ أنت في خانة الهاتف: أرسل رقم هاتف بالرمز الدولي "
+                      "(مثال: +213600000000)، أو بدّل الخانة من الأزرار", MODE_KB)
         return
     if uid in _busy:
-        send(chat_id, "⏳ صبر شوية، البحث الأول مازال خدام")
+        send(chat_id, "⏳ انتظر قليلًا، البحث الأول ما يزال جاريًا")
         return
     _busy.add(uid)
     with _admin_lock:
         _admin_state["searches"] += 1
         _save_admin_state()
-    send(chat_id, "🔍 راني نحوس…")
+    send(chat_id, "🔍 جارٍ البحث…")
     threading.Thread(target=do_search, args=(chat_id, uid, mode, query),
                      daemon=True).start()
 
@@ -863,7 +863,7 @@ def main():
         {"command": "start", "description": "بدء البوت"}]})
     tg("setMyDescription", {"description":
         "🔍 Search by username, email or phone across platforms.\n"
-        "ابحث باليوزر، الإيميل ولا رقم الهاتف عبر المنصات."})
+        "ابحث باسم المستخدم، البريد الإلكتروني أو رقم الهاتف عبر المنصات."})
     print(f"fingerprint-bot polling as @{username}", flush=True)
     offset = 0
     while True:
